@@ -858,6 +858,15 @@ def main():
     if args.read_only:
         set_read_only(True)
 
+    # fork: refuse to start on a malformed read gate (core/read_gate.py)
+    from core.read_gate import describe_active_gates
+
+    try:
+        for gate in describe_active_gates():
+            logger.info("Read gate active: %s", gate)
+    except ValueError as exc:
+        fatal(ui, "Invalid read gate configuration", str(exc))
+
     loaded = []
     failed = []
     for tool in tools_to_import:

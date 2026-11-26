@@ -37,6 +37,7 @@ from core.config import (
     get_oauth_redirect_uri,
 )
 from core.context import get_fastmcp_session_id
+from core.read_gate import gated_build_kwargs  # fork: Gmail/Calendar read gates
 
 # Try to import FastMCP dependencies (may not be available in all environments)
 try:
@@ -150,7 +151,12 @@ def build_google_service(
     service_name: str, version: str, credentials: google.auth.credentials.Credentials
 ) -> Resource:
     """Build a discovery client on a pooled, timeout-bounded connection."""
-    return build(service_name, version, http=_build_authorized_http(credentials))
+    return build(
+        service_name,
+        version,
+        http=_build_authorized_http(credentials),
+        **gated_build_kwargs(service_name),  # fork: core/read_gate.py
+    )
 
 
 @contextmanager

@@ -279,6 +279,21 @@ Production tuning is all environment variables; the names below link to their re
 
 For downloads, horizontally scaled or scale-to-zero HTTP deployments (Cloud Run, Kubernetes) can stage attachments in Google Cloud Storage instead of instance-local disk, whose `/attachments/{id}` URL may reach a different instance. Install the `gcs` extra and set `WORKSPACE_MCP_FILES_GCS_BUCKET` to a bucket name; objects are written under `WORKSPACE_MCP_FILES_GCS_PREFIX` (default `attachments`) and handed out as V4 signed URLs valid for one hour, which the client fetches straight from GCS. This also lets stateless mode return download URLs instead of inline files. stdio ignores the setting, since its client reads the local file path directly. The runtime service account needs object read and write access on the bucket — `roles/storage.objectUser`, or `roles/storage.objectCreator` plus `roles/storage.objectViewer` — and, without an exported private key, `roles/iam.serviceAccountTokenCreator` on itself so URLs can be signed through IAM. Read access is not optional: a signed URL carries the signer's authority, so without `storage.objects.get` the upload and the signing both succeed while the client's download fails with `403`. Objects are not deleted by the server, so add a bucket lifecycle rule that removes them after a few hours.
 
+### Read gates (fork addition)
+
+Two variables limit what Gmail and Calendar tools can read. Unset means upstream behaviour; a malformed value stops the server at startup.
+
+| Variable | Value | Effect |
+|---|---|---|
+| `WORKSPACE_MCP_GMAIL_ALLOWED_LABEL` | one user label ID, `Label_<digits>` (names and system labels such as `INBOX` are rejected) | Searches return only messages with the label (sent as Gmail's `labelIds` parameter, so the query text cannot widen it). Any other message, and its attachments, reads as not found. A thread keeps only its labelled messages and loses its snippet. |
+| `WORKSPACE_MCP_CALENDAR_ALLOWED_IDS` | comma-separated calendar IDs: `primary` or IDs such as `name@group.calendar.google.com` | Only these calendars are listed and readable. Only regular events are returned: out-of-office, focus time, working location, birthdays and events Gmail creates from mail are dropped. Private and confidential events become `Busy` with their times only, and are dropped entirely when the request searches event content (`query`). |
+
+Calendar IDs are matched exactly: `primary` and your address are different strings, so list both if clients use both.
+
+How it is enforced: each Gmail or Calendar request, batch members included, is built by `core/read_gate.py` (googleapiclient's `requestBuilder` hook in `build_google_service`). Only the API methods the read tools use are admitted (`messages.list/get`, `threads.get`, `messages.attachments.get`; `calendarList.list`, `events.list/get`); anything else, including labels, filters, drafts, send, modify, free/busy and other mailboxes, is refused before it is sent, whatever scopes the token has. Responses are filtered before any tool sees them.
+
+Not covered: text quoted inside a visible message or event, anything a Gmail filter labels by mistake, and the token itself — it can read the whole mailbox and every calendar, so protect it like the data. Run with `WORKSPACE_MCP_READ_ONLY=true`, `WORKSPACE_MCP_TOOLS=gmail,calendar`, and `WORKSPACE_MCP_DISABLED_TOOLS=list_gmail_labels,list_gmail_filters,query_freebusy`.
+
 ## Security Best Practices
 
 By default this server sends no data anywhere except Google's APIs, using your own OAuth client credentials - no usage reporting, analytics, license server, or SaaS dependency. MIT licensed with no CLA, no dual licensing, and no copyleft in the dependency chain. The full security posture - scope minimization, sensitive-path blocking, stateless mode - is documented at [workspacemcp.com](https://workspacemcp.com/privacy?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=security-privacy).
